@@ -1,7 +1,7 @@
--- YSY v5 - roblox shooter base
+-- YSY v6 - roblox shooter base
+-- aim: Hold / Toggle / Always, key cycle, part cycle, camera + mouse fallback
+-- esp: full box or corner brackets, head dot, health text, los filter, tracer origin
 -- panel: animated, gradient header, hover states, sliding pages
--- esp: bounds from real body parts, team colors, per-player pcall
--- aim: bind above camera priority, polling input, camera + mouse fallback
 
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
@@ -18,25 +18,32 @@ local S = {
     Visuals = {
         Enabled        = true,
         Box            = true,
+        Style          = "Full",     -- Full | Corners
+        Fill           = false,
         Name           = true,
         Health         = true,
+        HealthText     = false,
         Distance       = true,
+        Meters         = false,
+        HeadDot        = false,
         Tracer         = false,
+        TracerCenter   = false,
         Skeleton       = false,
+        VisibleOnly    = false,
         MaxDist        = 500,
         HideTeammates  = false,
-        Fill           = false,
     },
     Aim = {
         Enabled     = false,
-        Key         = Enum.UserInputType.MouseButton2,
+        Mode        = "Always",      -- Hold | Toggle | Always
+        KeyName     = "RMB",         -- RMB | E | Q | F | C
         FOV         = 200,
         Smooth      = 30,
-        Part        = "Head",
+        Part        = "Head",        -- Head | Torso | Nearest
         Prediction  = false,
         IgnoreMates = true,
         ShowFOV     = true,
-        Mode        = "Camera",
+        Engine      = "Camera",      -- Camera | Mouse
     },
     MenuKey = Enum.KeyCode.RightShift,
 }
@@ -53,6 +60,19 @@ local Colors = {
     Text    = Color3.fromRGB(220, 220, 230),
     Dim     = Color3.fromRGB(118, 118, 135),
 }
+
+local KEYS = {
+    RMB = Enum.UserInputType.MouseButton2,
+    E   = Enum.KeyCode.E,
+    Q   = Enum.KeyCode.Q,
+    F   = Enum.KeyCode.F,
+    C   = Enum.KeyCode.C,
+}
+
+local KEY_ORDER = { "RMB", "E", "Q", "F", "C" }
+local MODE_ORDER = { "Hold", "Toggle", "Always" }
+local PART_ORDER = { "Head", "Torso", "Nearest" }
+local STYLE_ORDER = { "Full", "Corners" }
 
 -- ===================== helpers =====================
 
@@ -78,6 +98,16 @@ local function project(pos)
     local vp = Camera:WorldToViewportPoint(pos)
     if vp.Z <= 0 then return nil end
     return Vector2.new(vp.X, vp.Y), vp.Z
+end
+
+local function hasLOS(char)
+    if not Camera then return true end
+    local head = char:FindFirstChild("Head")
+    if not head then return true end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LocalPlayer.Character, char }
+    return Workspace:Raycast(Camera.CFrame.Position, head.Position - Camera.CFrame.Position, params) == nil
 end
 
 local function charParts(char)
@@ -175,28 +205,42 @@ local function hideObj(o) if o then pcall(function() o.Visible = false end) end 
 local esp = {}
 local stats = { players = 0, drawn = 0, errors = 0, mode = "Camera", angle = 0 }
 
+local CORNER_SIGNS = {
+    { 0, 0, 1, 0 }, { 0, 0, 0, 1 },
+    { 1, 0, -1, 0 }, { 1, 0, 0, 1 },
+    { 0, 1, 1, 0 }, { 0, 1, 0, -1 },
+    { 1, 1, -1, 0 }, { 1, 1, 0, -1 },
+}
+
 local function buildESP()
     return {
-        box    = newObj("Square", { Thickness = 1, Filled = false }),
-        fill   = newObj("Square", { Thickness = 0, Filled = true }),
-        name   = newObj("Text", { Size = 13, Center = true, Outline = true }),
-        dist   = newObj("Text", { Size = 11, Center = true, Outline = true }),
-        hpBg   = newObj("Square", { Thickness = 0, Filled = true }),
-        hpFg   = newObj("Square", { Thickness = 0, Filled = true }),
-        tracer = newObj("Line", { Thickness = 1 }),
-        bones  = {},
+        box     = newObj("Square", { Thickness = 1, Filled = false }),
+        fill    = newObj("Square", { Thickness = 0, Filled = true }),
+        name    = newObj("Text", { Size = 13, Center = true, Outline = true }),
+        dist    = newObj("Text", { Size = 11, Center = true, Outline = true }),
+        hpText  = newObj("Text", { Size = 10, Center = true, Outline = true }),
+        hpBg    = newObj("Square", { Thickness = 0, Filled = true }),
+        hpFg    = newObj("Square", { Thickness = 0, Filled = true }),
+        headDot = newObj("Circle", { Thickness = 1, Filled = true, NumSides = 24 }),
+        tracer  = newObj("Line", { Thickness = 1 }),
+        corners = {},
+        bones   = {},
     }
 end
 
 local function destroyESP(e)
     killObj(e.box); killObj(e.fill); killObj(e.name)
-    killObj(e.dist); killObj(e.hpBg); killObj(e.hpFg); killObj(e.tracer)
+    killObj(e.dist); killObj(e.hpText); killObj(e.hpBg); killObj(e.hpFg)
+    killObj(e.headDot); killObj(e.tracer)
+    for _, l in ipairs(e.corners) do killObj(l) end
     for _, l in ipairs(e.bones) do killObj(l) end
 end
 
 local function hideESP(e)
     hideObj(e.box); hideObj(e.fill); hideObj(e.name)
-    hideObj(e.dist); hideObj(e.hpBg); hideObj(e.hpFg); hideObj(e.tracer)
+    hideObj(e.dist); hideObj(e.hpText); hideObj(e.hpBg); hideObj(e.hpFg)
+    hideObj(e.headDot); hideObj(e.tracer)
+    for _, l in ipairs(e.corners) do hideObj(l) end
     for _, l in ipairs(e.bones) do hideObj(l) end
 end
 
@@ -208,13 +252,15 @@ local function ensureESP(plr)
         return e
     end
     if hasDrawing then
-        if not e.box    then e.box    = newObj("Square", { Thickness = 1, Filled = false }) end
-        if not e.fill   then e.fill   = newObj("Square", { Thickness = 0, Filled = true }) end
-        if not e.name   then e.name   = newObj("Text", { Size = 13, Center = true, Outline = true }) end
-        if not e.dist   then e.dist   = newObj("Text", { Size = 11, Center = true, Outline = true }) end
-        if not e.hpBg   then e.hpBg   = newObj("Square", { Thickness = 0, Filled = true }) end
-        if not e.hpFg   then e.hpFg   = newObj("Square", { Thickness = 0, Filled = true }) end
-        if not e.tracer then e.tracer = newObj("Line", { Thickness = 1 }) end
+        if not e.box     then e.box     = newObj("Square", { Thickness = 1, Filled = false }) end
+        if not e.fill    then e.fill    = newObj("Square", { Thickness = 0, Filled = true }) end
+        if not e.name    then e.name    = newObj("Text", { Size = 13, Center = true, Outline = true }) end
+        if not e.dist    then e.dist    = newObj("Text", { Size = 11, Center = true, Outline = true }) end
+        if not e.hpText  then e.hpText  = newObj("Text", { Size = 10, Center = true, Outline = true }) end
+        if not e.hpBg    then e.hpBg    = newObj("Square", { Thickness = 0, Filled = true }) end
+        if not e.hpFg    then e.hpFg    = newObj("Square", { Thickness = 0, Filled = true }) end
+        if not e.headDot then e.headDot = newObj("Circle", { Thickness = 1, Filled = true, NumSides = 24 }) end
+        if not e.tracer  then e.tracer  = newObj("Line", { Thickness = 1 }) end
     end
     return e
 end
@@ -224,6 +270,30 @@ local function dropESP(plr)
         destroyESP(esp[plr])
         esp[plr] = nil
     end
+end
+
+local function drawCorners(e, left, top, w, h, color)
+    local len = math.min(w, h) * 0.22
+    for i, s in ipairs(CORNER_SIGNS) do
+        if not e.corners[i] then
+            e.corners[i] = newObj("Line", { Thickness = 1 })
+        end
+        local line = e.corners[i]
+        if line then
+            local ox = s[1] * w
+            local oy = s[2] * h
+            local fx = left + ox
+            local fy = top + oy
+            line.Visible = true
+            line.Color = color
+            line.From = Vector2.new(fx, fy)
+            line.To = Vector2.new(fx + s[3] * len, fy + s[4] * len)
+        end
+    end
+end
+
+local function hideCorners(e)
+    for _, l in ipairs(e.corners) do hideObj(l) end
 end
 
 local function drawSkeleton(e, parts, color)
@@ -277,6 +347,11 @@ local function drawOne(plr, e)
         return
     end
 
+    if S.Visuals.VisibleOnly and not hasLOS(char) then
+        hideESP(e)
+        return
+    end
+
     local padX = (maxX - minX) * 0.06
     local padY = (maxY - minY) * 0.04
     local left = minX - padX
@@ -289,15 +364,23 @@ local function drawOne(plr, e)
     local color = isMate and Colors.Friend or Colors.Enemy
     stats.drawn = stats.drawn + 1
 
+    local useCorners = (S.Visuals.Style == "Corners")
+
     if e.box then
-        e.box.Visible = S.Visuals.Box
+        e.box.Visible = S.Visuals.Box and not useCorners
         e.box.Color = color
         e.box.Position = Vector2.new(left, top)
         e.box.Size = Vector2.new(w, h)
     end
 
+    if S.Visuals.Box and useCorners then
+        drawCorners(e, left, top, w, h, color)
+    else
+        hideCorners(e)
+    end
+
     if e.fill then
-        e.fill.Visible = S.Visuals.Fill and S.Visuals.Box
+        e.fill.Visible = S.Visuals.Fill and S.Visuals.Box and not useCorners
         e.fill.Color = color
         e.fill.Position = Vector2.new(left, top)
         e.fill.Size = Vector2.new(w, h)
@@ -313,13 +396,18 @@ local function drawOne(plr, e)
 
     if e.dist then
         e.dist.Visible = S.Visuals.Distance
-        e.dist.Text = string.format("%d studs", math.floor(dist))
+        if S.Visuals.Meters then
+            e.dist.Text = string.format("%d m", math.floor(dist * 0.28))
+        else
+            e.dist.Text = string.format("%d studs", math.floor(dist))
+        end
         e.dist.Color = Colors.Text
         e.dist.Position = Vector2.new(left + w / 2, bottom + 3)
     end
 
+    local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+
     if e.hpBg and e.hpFg then
-        local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
         local barH = h * pct
         e.hpBg.Visible = S.Visuals.Health
         e.hpBg.Color = Color3.fromRGB(12, 12, 12)
@@ -331,10 +419,32 @@ local function drawOne(plr, e)
         e.hpFg.Size = Vector2.new(3, barH)
     end
 
+    if e.hpText then
+        e.hpText.Visible = S.Visuals.HealthText
+        e.hpText.Text = tostring(math.floor(hum.Health))
+        e.hpText.Color = Color3.fromRGB(255, 255, 255):Lerp(Color3.fromRGB(255, 60, 60), 1 - pct)
+        e.hpText.Position = Vector2.new(left - 14, top + h / 2)
+    end
+
+    if e.headDot then
+        local hp = char:FindFirstChild("Head")
+        local sp = hp and project(hp.Position)
+        e.headDot.Visible = S.Visuals.HeadDot and sp ~= nil
+        if sp then
+            e.headDot.Color = color
+            e.headDot.Position = sp
+            e.headDot.Radius = math.clamp(h * 0.05, 2, 6)
+        end
+    end
+
     if e.tracer then
         e.tracer.Visible = S.Visuals.Tracer
         e.tracer.Color = color
-        e.tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+        if S.Visuals.TracerCenter then
+            e.tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+        else
+            e.tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+        end
         e.tracer.To = Vector2.new(left + w / 2, bottom)
     end
 
@@ -375,6 +485,26 @@ local fovCircle = newObj("Circle", {
 })
 
 local aimSession = { started = false, t0 = 0, angle0 = 0, checked = false }
+local aimToggle = false
+
+local function keyItem()
+    return KEYS[S.Aim.KeyName] or Enum.UserInputType.MouseButton2
+end
+
+local function keyIsDown()
+    local k = keyItem()
+    if k.EnumType == Enum.UserInputType then
+        return UserInputService:IsMouseButtonPressed(k)
+    end
+    return UserInputService:IsKeyDown(k)
+end
+
+local function aimActive()
+    if not S.Aim.Enabled then return false end
+    if S.Aim.Mode == "Always" then return true end
+    if S.Aim.Mode == "Toggle" then return aimToggle end
+    return keyIsDown()
+end
 
 local function targetPart(char, mode)
     local parts = charParts(char)
@@ -446,10 +576,9 @@ local function applyMouse(goal)
 end
 
 local function aimStep()
-    if not S.Aim.Enabled or not Camera then return end
+    if not Camera then return end
 
-    local held = UserInputService:IsMouseButtonPressed(S.Aim.Key)
-    if not held then
+    if not aimActive() then
         aimSession.started = false
         aimSession.checked = false
         return
@@ -478,19 +607,19 @@ local function aimStep()
     if not aimSession.checked and os.clock() - aimSession.t0 > 0.5 then
         aimSession.checked = true
         local now = worldAngleTo(goal)
-        if S.Aim.Mode == "Camera" and now > aimSession.angle0 * 0.97 then
-            S.Aim.Mode = "Mouse"
+        if S.Aim.Engine == "Camera" and now > aimSession.angle0 * 0.97 then
+            S.Aim.Engine = "Mouse"
             print("[YSY] camera aim not applying, switched to Mouse mode")
         end
     end
 
-    if S.Aim.Mode == "Camera" then
+    if S.Aim.Engine == "Camera" then
         applyCamera(goal)
     else
         applyMouse(goal)
     end
 
-    stats.mode = S.Aim.Mode
+    stats.mode = S.Aim.Engine
     stats.angle = worldAngleTo(goal)
 end
 
@@ -558,7 +687,6 @@ local scale = Instance.new("UIScale")
 scale.Scale = 1
 scale.Parent = main
 
--- ambient glow behind the panel
 local glow = Instance.new("Frame")
 glow.Size = UDim2.new(1, 14, 1, 14)
 glow.Position = UDim2.fromOffset(-7, -7)
@@ -628,7 +756,7 @@ tag.Size = UDim2.fromOffset(34, 16)
 tag.Position = UDim2.fromOffset(66, 15)
 tag.BackgroundColor3 = Color3.fromRGB(38, 44, 44)
 tag.BorderSizePixel = 0
-tag.Text = "v5"
+tag.Text = "v6"
 tag.TextColor3 = Colors.Accent
 tag.Font = Enum.Font.GothamBold
 tag.TextSize = 9
@@ -650,7 +778,6 @@ closeBtn.ZIndex = 3
 closeBtn.Parent = header
 corner(closeBtn, 5)
 
--- drag
 local dragging, dragStart, startPos
 header.InputBegan:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -676,7 +803,6 @@ UserInputService.InputEnded:Connect(function(i)
     end
 end)
 
--- tabs
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -20, 0, 30)
 tabBar.Position = UDim2.fromOffset(10, 50)
@@ -958,6 +1084,25 @@ local function makeButton(parent, text, onClick)
     return b
 end
 
+local function makeCycler(parent, label, order, get, set, fmt)
+    local b = makeButton(parent, "", nil)
+    local function refresh()
+        b.Text = label .. ": " .. (fmt and fmt(get()) or tostring(get()))
+    end
+    refresh()
+    b.MouseButton1Click:Connect(function()
+        local cur = get()
+        local idx = 1
+        for i, v in ipairs(order) do
+            if v == cur then idx = i break end
+        end
+        local nxt = order[(idx % #order) + 1]
+        set(nxt)
+        refresh()
+    end)
+    return b
+end
+
 makeTab("Visuals")
 makeTab("Aim")
 makeTab("Config")
@@ -966,29 +1111,38 @@ local V, A, C = pages.Visuals, pages.Aim, pages.Config
 
 makeToggle(V, "Enable ESP",     function() return S.Visuals.Enabled end,       function(v) S.Visuals.Enabled = v end)
 makeToggle(V, "Box",            function() return S.Visuals.Box end,           function(v) S.Visuals.Box = v end)
+makeCycler(V, "Box Style", STYLE_ORDER, function() return S.Visuals.Style end, function(v) S.Visuals.Style = v end)
 makeToggle(V, "Box Fill",       function() return S.Visuals.Fill end,          function(v) S.Visuals.Fill = v end)
 makeToggle(V, "Name",           function() return S.Visuals.Name end,          function(v) S.Visuals.Name = v end)
 makeToggle(V, "Health Bar",     function() return S.Visuals.Health end,        function(v) S.Visuals.Health = v end)
+makeToggle(V, "Health Text",    function() return S.Visuals.HealthText end,    function(v) S.Visuals.HealthText = v end)
 makeToggle(V, "Distance",       function() return S.Visuals.Distance end,      function(v) S.Visuals.Distance = v end)
+makeToggle(V, "Meters",         function() return S.Visuals.Meters end,        function(v) S.Visuals.Meters = v end)
+makeToggle(V, "Head Dot",       function() return S.Visuals.HeadDot end,       function(v) S.Visuals.HeadDot = v end)
 makeToggle(V, "Tracer",         function() return S.Visuals.Tracer end,        function(v) S.Visuals.Tracer = v end)
+makeToggle(V, "Tracer Center",  function() return S.Visuals.TracerCenter end,  function(v) S.Visuals.TracerCenter = v end)
 makeToggle(V, "Skeleton",       function() return S.Visuals.Skeleton end,      function(v) S.Visuals.Skeleton = v end)
+makeToggle(V, "Visible Only",   function() return S.Visuals.VisibleOnly end,   function(v) S.Visuals.VisibleOnly = v end)
 makeToggle(V, "Hide Teammates", function() return S.Visuals.HideTeammates end, function(v) S.Visuals.HideTeammates = v end)
 makeSlider(V, "Max Distance", 50, 2000, function() return S.Visuals.MaxDist end, function(v) S.Visuals.MaxDist = v end)
 
 makeToggle(A, "Enable Aimbot", function() return S.Aim.Enabled end,     function(v) S.Aim.Enabled = v end)
+makeCycler(A, "Mode", MODE_ORDER, function() return S.Aim.Mode end, function(v) S.Aim.Mode = v end)
+makeCycler(A, "Key", KEY_ORDER, function() return S.Aim.KeyName end, function(v) S.Aim.KeyName = v end)
+makeCycler(A, "Part", PART_ORDER, function() return S.Aim.Part end, function(v) S.Aim.Part = v end)
 makeToggle(A, "FOV Circle",    function() return S.Aim.ShowFOV end,     function(v) S.Aim.ShowFOV = v end)
 makeToggle(A, "Prediction",    function() return S.Aim.Prediction end,  function(v) S.Aim.Prediction = v end)
 makeToggle(A, "Ignore Mates",  function() return S.Aim.IgnoreMates end, function(v) S.Aim.IgnoreMates = v end)
 makeSlider(A, "FOV",       20, 600, function() return S.Aim.FOV end,    function(v) S.Aim.FOV = v end)
 makeSlider(A, "Smoothing", 0, 95,   function() return S.Aim.Smooth end, function(v) S.Aim.Smooth = v end)
 
-local modeBtn = makeButton(A, "Aim Mode: Camera", function()
-    S.Aim.Mode = (S.Aim.Mode == "Camera") and "Mouse" or "Camera"
-    modeBtn.Text = "Aim Mode: " .. S.Aim.Mode
+local engineBtn = makeButton(A, "Engine: Camera", function()
+    S.Aim.Engine = (S.Aim.Engine == "Camera") and "Mouse" or "Camera"
+    engineBtn.Text = "Engine: " .. S.Aim.Engine
 end)
 
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, 0, 0, 70)
+status.Size = UDim2.new(1, 0, 0, 84)
 status.BackgroundColor3 = Color3.fromRGB(19, 19, 24)
 status.BorderSizePixel = 0
 status.Text = "  esp: waiting"
@@ -1030,7 +1184,7 @@ local info = Instance.new("TextLabel")
 info.Size = UDim2.new(1, 0, 0, 76)
 info.BackgroundColor3 = Color3.fromRGB(19, 19, 24)
 info.BorderSizePixel = 0
-info.Text = "  RMB: aim\n  RightShift: panel\n  mouse API: " .. (hasMouseRel and "yes" or "no")
+info.Text = "  Always: aim runs nonstop\n  Toggle: press key to latch\n  RightShift: panel\n  mouse api: " .. (hasMouseRel and "yes" or "no")
 info.TextColor3 = Colors.Dim
 info.Font = Enum.Font.Gotham
 info.TextSize = 11
@@ -1083,7 +1237,6 @@ closeBtn.MouseLeave:Connect(function()
 end)
 closeBtn.MouseButton1Click:Connect(closeMenu)
 
--- breathing accent on the brand dot
 task.spawn(function()
     while true do
         tween(brandDot, 0.9, { BackgroundTransparency = 0.55 }, Enum.EasingStyle.Sine)
@@ -1093,7 +1246,6 @@ task.spawn(function()
     end
 end)
 
--- slow gradient drift across the header
 task.spawn(function()
     while true do
         tween(headerGrad, 3.2, { Rotation = 195 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
@@ -1103,7 +1255,6 @@ task.spawn(function()
     end
 end)
 
--- watermark
 local mark = Instance.new("TextLabel")
 mark.Size = UDim2.fromOffset(60, 18)
 mark.Position = UDim2.new(0, 14, 1, -28)
@@ -1115,11 +1266,27 @@ mark.Font = Enum.Font.GothamBlack
 mark.TextSize = 13
 mark.Parent = guiRoot
 
--- ===================== loop =====================
+-- ===================== input =====================
 
 UserInputService.InputBegan:Connect(function(input, gp)
     if input.KeyCode == S.MenuKey and not gp then
         toggleMenu()
+        return
+    end
+
+    if not S.Aim.Enabled then return end
+    if S.Aim.Mode ~= "Toggle" then return end
+
+    local k = keyItem()
+    local hit
+    if k.EnumType == Enum.UserInputType then
+        hit = (input.UserInputType == k)
+    else
+        hit = (input.KeyCode == k)
+    end
+    if hit then
+        aimToggle = not aimToggle
+        print("[YSY] aim toggle " .. (aimToggle and "on" or "off"))
     end
 end)
 
@@ -1139,12 +1306,12 @@ task.spawn(function()
     while true do
         task.wait(0.4)
         status.Text = string.format(
-            "  esp: %d players\n  drawn: %d   errors: %d\n  aim: %s  %.1f deg\n  drawing: %s",
+            "  esp: %d players\n  drawn: %d   errors: %d\n  aim: %s  %.1f deg\n  mode: %s  active: %s",
             stats.players, stats.drawn, stats.errors,
             stats.mode, stats.angle,
-            hasDrawing and "yes" or "NO"
+            S.Aim.Mode, tostring(aimActive())
         )
     end
 end)
 
-print("[YSY] v5 loaded - " .. (hasDrawing and "drawing ok" or "NO DRAWING API"))
+print("[YSY] v6 loaded - " .. (hasDrawing and "drawing ok" or "NO DRAWING API"))
