@@ -1,4 +1,4 @@
--- YSY v6 - roblox shooter base
+-- YSY v7 - roblox shooter base
 -- aim: Hold / Toggle / Always, key cycle, part cycle, camera + mouse fallback
 -- esp: full box or corner brackets, head dot, health text, los filter, tracer origin
 -- panel: animated, gradient header, hover states, sliding pages
@@ -51,14 +51,16 @@ local S = {
 local Colors = {
     Enemy   = Color3.fromRGB(255, 74, 74),
     Friend  = Color3.fromRGB(74, 255, 150),
-    Accent  = Color3.fromRGB(0, 255, 150),
-    Accent2 = Color3.fromRGB(0, 200, 255),
-    BG      = Color3.fromRGB(13, 13, 17),
-    Panel   = Color3.fromRGB(21, 21, 27),
-    Row     = Color3.fromRGB(29, 29, 37),
-    RowHot  = Color3.fromRGB(39, 39, 49),
-    Text    = Color3.fromRGB(220, 220, 230),
-    Dim     = Color3.fromRGB(118, 118, 135),
+    Accent  = Color3.fromRGB(168, 85, 247),
+    Accent2 = Color3.fromRGB(232, 121, 249),
+    Accent3 = Color3.fromRGB(124, 58, 237),
+    BG      = Color3.fromRGB(14, 11, 21),
+    Panel   = Color3.fromRGB(23, 18, 33),
+    Row     = Color3.fromRGB(33, 26, 47),
+    RowHot  = Color3.fromRGB(46, 36, 64),
+    Text    = Color3.fromRGB(224, 218, 236),
+    Dim     = Color3.fromRGB(132, 122, 152),
+    Line    = Color3.fromRGB(62, 48, 88),
 }
 
 local KEYS = {
@@ -645,7 +647,7 @@ end
 
 local function stroke(obj, color, t)
     local s = Instance.new("UIStroke")
-    s.Color = color or Color3.fromRGB(45, 45, 55)
+    s.Color = color or Color3.fromRGB(62, 48, 88)
     s.Thickness = t or 1
     s.Parent = obj
     return s
@@ -681,7 +683,7 @@ main.BorderSizePixel = 0
 main.Active = true
 main.Parent = guiRoot
 corner(main, 10)
-local mainStroke = stroke(main, Color3.fromRGB(44, 44, 56), 1)
+local mainStroke = stroke(main, Color3.fromRGB(62, 48, 88), 1)
 
 local scale = Instance.new("UIScale")
 scale.Scale = 1
@@ -691,7 +693,7 @@ local glow = Instance.new("Frame")
 glow.Size = UDim2.new(1, 14, 1, 14)
 glow.Position = UDim2.fromOffset(-7, -7)
 glow.BackgroundColor3 = Colors.Accent
-glow.BackgroundTransparency = 0.88
+glow.BackgroundTransparency = 0.9
 glow.BorderSizePixel = 0
 glow.ZIndex = 0
 glow.Parent = main
@@ -702,6 +704,7 @@ header.Size = UDim2.new(1, 0, 0, 42)
 header.BackgroundColor3 = Colors.Panel
 header.BorderSizePixel = 0
 header.ZIndex = 2
+header.ClipsDescendants = true
 header.Parent = main
 corner(header, 10)
 
@@ -715,12 +718,32 @@ headerFix.Parent = header
 
 local headerGrad = Instance.new("UIGradient")
 headerGrad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(26, 26, 34)),
-    ColorSequenceKeypoint.new(0.45, Color3.fromRGB(34, 40, 46)),
-    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(22, 30, 32)),
+    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(31, 21, 48)),
+    ColorSequenceKeypoint.new(0.45, Color3.fromRGB(48, 30, 72)),
+    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(27, 18, 42)),
 })
 headerGrad.Rotation = 15
 headerGrad.Parent = header
+
+-- light sweep that crosses the header, purple tint
+local shimmer = Instance.new("Frame")
+shimmer.Size = UDim2.fromOffset(64, 150)
+shimmer.Position = UDim2.fromOffset(-90, -55)
+shimmer.BackgroundColor3 = Color3.fromRGB(214, 176, 255)
+shimmer.BackgroundTransparency = 0.9
+shimmer.BorderSizePixel = 0
+shimmer.Rotation = 18
+shimmer.ZIndex = 3
+shimmer.Parent = header
+corner(shimmer, 30)
+
+local shimmerGrad = Instance.new("UIGradient")
+shimmerGrad.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0.0, 1),
+    NumberSequenceKeypoint.new(0.5, 0.25),
+    NumberSequenceKeypoint.new(1.0, 1),
+})
+shimmerGrad.Parent = shimmer
 
 local brandDot = Instance.new("Frame")
 brandDot.Size = UDim2.fromOffset(6, 6)
@@ -754,9 +777,9 @@ brandGrad.Parent = brand
 local tag = Instance.new("TextLabel")
 tag.Size = UDim2.fromOffset(34, 16)
 tag.Position = UDim2.fromOffset(66, 15)
-tag.BackgroundColor3 = Color3.fromRGB(38, 44, 44)
+tag.BackgroundColor3 = Color3.fromRGB(52, 38, 74)
 tag.BorderSizePixel = 0
-tag.Text = "v6"
+tag.Text = "v7"
 tag.TextColor3 = Colors.Accent
 tag.Font = Enum.Font.GothamBold
 tag.TextSize = 9
@@ -767,7 +790,7 @@ corner(tag, 4)
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.fromOffset(18, 18)
 closeBtn.Position = UDim2.new(1, -28, 0, 12)
-closeBtn.BackgroundColor3 = Color3.fromRGB(44, 44, 54)
+closeBtn.BackgroundColor3 = Color3.fromRGB(60, 48, 80)
 closeBtn.BorderSizePixel = 0
 closeBtn.Text = "x"
 closeBtn.TextColor3 = Colors.Dim
@@ -799,14 +822,14 @@ end)
 UserInputService.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 and dragging then
         dragging = false
-        tween(mainStroke, 0.25, { Color = Color3.fromRGB(44, 44, 56) })
+        tween(mainStroke, 0.25, { Color = Color3.fromRGB(62, 48, 88) })
     end
 end)
 
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -20, 0, 30)
 tabBar.Position = UDim2.fromOffset(10, 50)
-tabBar.BackgroundColor3 = Color3.fromRGB(19, 19, 24)
+tabBar.BackgroundColor3 = Color3.fromRGB(20, 15, 31)
 tabBar.BorderSizePixel = 0
 tabBar.ZIndex = 2
 tabBar.Parent = main
@@ -868,7 +891,7 @@ local function selectTab(name)
 
     for n, b in pairs(tabButtons) do
         local on = (n == name)
-        tween(b, 0.18, { BackgroundColor3 = on and Colors.Row or Color3.fromRGB(19, 19, 24) })
+        tween(b, 0.18, { BackgroundColor3 = on and Colors.Row or Color3.fromRGB(20, 15, 31) })
         tween(b, 0.18, { TextColor3 = on and Colors.Accent or Colors.Dim })
     end
 end
@@ -876,7 +899,7 @@ end
 local function makeTab(name)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(1 / 3, 0, 1, 0)
-    b.BackgroundColor3 = Color3.fromRGB(19, 19, 24)
+    b.BackgroundColor3 = Color3.fromRGB(20, 15, 31)
     b.BorderSizePixel = 0
     b.Text = name
     b.TextColor3 = Colors.Dim
@@ -889,12 +912,12 @@ local function makeTab(name)
 
     b.MouseEnter:Connect(function()
         if activeTab ~= name then
-            tween(b, 0.14, { BackgroundColor3 = Color3.fromRGB(27, 27, 34) })
+            tween(b, 0.14, { BackgroundColor3 = Color3.fromRGB(31, 23, 46) })
         end
     end)
     b.MouseLeave:Connect(function()
         if activeTab ~= name then
-            tween(b, 0.14, { BackgroundColor3 = Color3.fromRGB(19, 19, 24) })
+            tween(b, 0.14, { BackgroundColor3 = Color3.fromRGB(20, 15, 31) })
         end
     end)
     b.MouseButton1Click:Connect(function() selectTab(name) end)
@@ -945,7 +968,7 @@ local function makeToggle(parent, label, get, set)
     local sw = Instance.new("Frame")
     sw.Size = UDim2.fromOffset(34, 16)
     sw.Position = UDim2.new(1, -45, 0.5, -8)
-    sw.BackgroundColor3 = get() and Colors.Accent or Color3.fromRGB(52, 52, 62)
+    sw.BackgroundColor3 = get() and Colors.Accent or Color3.fromRGB(56, 46, 74)
     sw.BorderSizePixel = 0
     sw.Parent = r
     corner(sw, 8)
@@ -969,7 +992,7 @@ local function makeToggle(parent, label, get, set)
     btn.MouseButton1Click:Connect(function()
         set(not get())
         local on = get()
-        tween(sw, 0.18, { BackgroundColor3 = on and Colors.Accent or Color3.fromRGB(52, 52, 62) })
+        tween(sw, 0.18, { BackgroundColor3 = on and Colors.Accent or Color3.fromRGB(56, 46, 74) })
         tween(knob, 0.22, {
             Position = on and UDim2.new(1, -14, 0.5, -6) or UDim2.fromOffset(2, 2),
         }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -994,7 +1017,7 @@ local function makeSlider(parent, label, min, max, get, set)
     local track = Instance.new("Frame")
     track.Size = UDim2.new(1, -22, 0, 4)
     track.Position = UDim2.fromOffset(11, 28)
-    track.BackgroundColor3 = Color3.fromRGB(46, 46, 56)
+    track.BackgroundColor3 = Color3.fromRGB(52, 42, 70)
     track.BorderSizePixel = 0
     track.Parent = r
     corner(track, 2)
@@ -1075,7 +1098,7 @@ local function makeButton(parent, text, onClick)
         tween(b, 0.16, { BackgroundColor3 = Colors.Row, TextColor3 = Colors.Text })
     end)
     b.MouseButton1Click:Connect(function()
-        tween(b, 0.08, { BackgroundColor3 = Color3.fromRGB(20, 20, 26) })
+        tween(b, 0.08, { BackgroundColor3 = Color3.fromRGB(17, 13, 25) })
         task.delay(0.09, function()
             tween(b, 0.2, { BackgroundColor3 = Colors.RowHot })
         end)
@@ -1094,7 +1117,10 @@ local function makeCycler(parent, label, order, get, set, fmt)
         local cur = get()
         local idx = 1
         for i, v in ipairs(order) do
-            if v == cur then idx = i break end
+            if v == cur then
+                idx = i
+                break
+            end
         end
         local nxt = order[(idx % #order) + 1]
         set(nxt)
@@ -1143,7 +1169,7 @@ end)
 
 local status = Instance.new("TextLabel")
 status.Size = UDim2.new(1, 0, 0, 84)
-status.BackgroundColor3 = Color3.fromRGB(19, 19, 24)
+status.BackgroundColor3 = Color3.fromRGB(20, 15, 31)
 status.BorderSizePixel = 0
 status.Text = "  esp: waiting"
 status.TextColor3 = Colors.Accent
@@ -1182,7 +1208,7 @@ makeButton(C, "Load config", function() loadCfg(); print("[YSY] config loaded") 
 
 local info = Instance.new("TextLabel")
 info.Size = UDim2.new(1, 0, 0, 76)
-info.BackgroundColor3 = Color3.fromRGB(19, 19, 24)
+info.BackgroundColor3 = Color3.fromRGB(20, 15, 31)
 info.BorderSizePixel = 0
 info.Text = "  Always: aim runs nonstop\n  Toggle: press key to latch\n  RightShift: panel\n  mouse api: " .. (hasMouseRel and "yes" or "no")
 info.TextColor3 = Colors.Dim
@@ -1233,7 +1259,7 @@ closeBtn.MouseEnter:Connect(function()
     tween(closeBtn, 0.14, { BackgroundColor3 = Color3.fromRGB(70, 34, 40), TextColor3 = Color3.fromRGB(255, 120, 120) })
 end)
 closeBtn.MouseLeave:Connect(function()
-    tween(closeBtn, 0.16, { BackgroundColor3 = Color3.fromRGB(44, 44, 54), TextColor3 = Colors.Dim })
+    tween(closeBtn, 0.16, { BackgroundColor3 = Color3.fromRGB(60, 48, 80), TextColor3 = Colors.Dim })
 end)
 closeBtn.MouseButton1Click:Connect(closeMenu)
 
@@ -1243,6 +1269,55 @@ task.spawn(function()
         task.wait(0.9)
         tween(brandDot, 0.9, { BackgroundTransparency = 0 }, Enum.EasingStyle.Sine)
         task.wait(0.9)
+    end
+end)
+
+-- panel halo breathes in and out, purple bloom behind the frame
+task.spawn(function()
+    while true do
+        tween(glow, 1.7, {
+            BackgroundTransparency = 0.74,
+            Size = UDim2.new(1, 22, 1, 22),
+            Position = UDim2.fromOffset(-11, -11),
+        }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(1.7)
+        tween(glow, 1.7, {
+            BackgroundTransparency = 0.92,
+            Size = UDim2.new(1, 14, 1, 14),
+            Position = UDim2.fromOffset(-7, -7),
+        }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(1.7)
+    end
+end)
+
+-- light sweep across the header
+task.spawn(function()
+    while true do
+        shimmer.Position = UDim2.fromOffset(-90, -55)
+        tween(shimmer, 2.4, { Position = UDim2.fromOffset(W + 40, -55) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(4.2)
+    end
+end)
+
+-- brand text gently pulses between the two purples
+task.spawn(function()
+    while true do
+        tween(brandGrad, 2.4, {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0.0, Colors.Accent2),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)),
+                ColorSequenceKeypoint.new(1.0, Colors.Accent),
+            }),
+        }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(2.4)
+        tween(brandGrad, 2.4, {
+            Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
+                ColorSequenceKeypoint.new(0.5, Colors.Accent),
+                ColorSequenceKeypoint.new(1.0, Colors.Accent2),
+            }),
+        }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(2.4)
     end
 end)
 
@@ -1314,4 +1389,4 @@ task.spawn(function()
     end
 end)
 
-print("[YSY] v6 loaded - " .. (hasDrawing and "drawing ok" or "NO DRAWING API"))
+print("[YSY] v7 loaded - " .. (hasDrawing and "drawing ok" or "NO DRAWING API"))
